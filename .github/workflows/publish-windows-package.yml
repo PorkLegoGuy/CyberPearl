@@ -1,0 +1,60 @@
+name: 发布 Windows 压缩包
+
+on:
+  push:
+    branches:
+      - release-assets/v1.9.1-parts
+    paths:
+      - release-assets/parts/**
+      - release-assets/v1.9.1-notes.md
+      - .github/workflows/publish-windows-package.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: publish-windows-v1.9.1
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: 合并校验并上传运行包
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      RELEASE_COMMIT: ${{ github.sha }}
+      RELEASE_REPOSITORY: ${{ github.repository }}
+      RELEASE_TAG: v1.9.1
+    steps:
+      - name: 获取已提交的分块与说明
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release-parts"
+          cd "$RUNNER_TEMP/release-parts"
+          for part in 01 02 03 04 05; do
+            curl --fail --location --retry 3 --output "CyberPearl-Windows-x64.zip.part${part}" "https://raw.githubusercontent.com/${RELEASE_REPOSITORY}/${RELEASE_COMMIT}/release-assets/parts/CyberPearl-Windows-x64.zip.part${part}"
+          done
+          curl --fail --location --retry 3 --output SHA256SUMS.txt "https://raw.githubusercontent.com/${RELEASE_REPOSITORY}/${RELEASE_COMMIT}/release-assets/parts/SHA256SUMS.txt"
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/release-notes.md" "https://raw.githubusercontent.com/${RELEASE_REPOSITORY}/${RELEASE_COMMIT}/release-assets/v1.9.1-notes.md"
+      - name: 校验分块并合并完整压缩包
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release-parts"
+          sha256sum --check --strict SHA256SUMS.txt
+          cat CyberPearl-Windows-x64.zip.part01 CyberPearl-Windows-x64.zip.part02 CyberPearl-Windows-x64.zip.part03 CyberPearl-Windows-x64.zip.part04 CyberPearl-Windows-x64.zip.part05 > "$RUNNER_TEMP/CyberPearl-Windows-x64.zip"
+          cd "$RUNNER_TEMP"
+          echo '147b9509f6f0d26df775128e0427690368776d80dc23ec11855e63d8f0841cbe  CyberPearl-Windows-x64.zip' | sha256sum --check --strict
+          unzip -t CyberPearl-Windows-x64.zip
+      - name: 上传到现有发布版本并更新下载说明
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/CyberPearl-Windows-x64.zip" --repo "$RELEASE_REPOSITORY" --clobber
+          gh release edit "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" --notes-file "$RUNNER_TEMP/release-notes.md"
+          gh release view "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" --json assets --jq '.assets[] | select(.name == "CyberPearl-Windows-x64.zip") | {name, size, url}'
