@@ -1,0 +1,117 @@
+//! `tominer` daemon entry point: CLI dispatch, `init-config`, `--list-devices`,
+//! supervisor, `--isolate-gpus` broker, and worker runtime.
+
+mod broker;
+mod cli;
+mod gpu_pipeline;
+mod gpu_runtime;
+mod hotkeys;
+mod hwmon_wiring;
+mod init_config;
+mod list_devices;
+mod self_test;
+mod supervisor;
+mod tips;
+mod tune;
+mod worker;
+
+use std::process;
+
+use clap::error::ErrorKind;
+use clap::Parser;
+use tominer_core::exit_codes::{EXIT_CLI_ERROR, EXIT_OK};
+
+use crate::cli::{Cli, Commands};
+use crate::supervisor::ENV_INTERNAL_WORKER;
+
+/// Restricts Windows implicit DLL search order strictly to `System32` before spawning threads
+/// or dynamically loading GPU driver libraries.
+#[cfg(windows)]
+fn harden_windows_dll_search_order() {
+    const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0000_0800;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetDefaultDllDirectories(directory_flags: u32) -> i32;
+    }
+    // SAFETY: Executed once at the very start of `main()` before spawning threads or calling
+    // `LoadLibrary*` / `dlopen`.
+    unsafe {
+        let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+    }
+}
+
+#[cfg(not(windows))]
+fn harden_windows_dll_search_order() {}
+
+/// Pins mandatory CUDA Driver API environment variables once during single-threaded process
+/// startup before any Tokio runtime, sensor sampler, or background threads are created, unless
+/// explicitly opted out via `TOMINER_KEEP_CUDA_ENV=1`.
+fn pin_cuda_driver_env() {
+    if std::env::var_os("TOMINER_KEEP_CUDA_ENV").as_deref() == Some(std::ffi::OsStr::new("1")) {
+        return;
+    }
+    // SAFETY: Executed once at the very start of `main()` while the process is strictly
+    // single-threaded, before spawning any Tokio runtime, sensor sampler, or worker threads.
+    std::env::set_var("CUDA_MODULE_LOADING", "LAZY");
+    std::env::set_var("CUDA_DEVICE_ORDER", "PCI_BUS_ID");
+}
+
+fn main() {
+    harden_windows_dll_search_order();
+    pin_cuda_driver_env();
+    let code = run();
+    process::exit(code);
+}
+
+fn run() -> i32 {
+    if std::env::var(tune::ENV_INTERNAL_TUNE_WORKER).as_deref() == Ok("1") {
+        return tune::run_tune_worker_subprocess();
+    }
+
+    let cli = match Cli::try_parse() {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            let is_clean = matches!(
+                err.kind(),
+                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
+            );
+            let _ = err.print();
+            return if is_clean { EXIT_OK } else { EXIT_CLI_ERROR };
+        }
+    };
+
+    if let Some(subcmd) = cli.command {
+        return match subcmd {
+            Commands::InitConfig(args) => init_config::run_init_config(&args),
+            Commands::Tune(args) => tune::run_tune(&args),
+            Commands::SelfTest(args) => self_test::run_self_test(&args),
+        };
+    }
+
+    if cli.run.list_devices {
+        return list_devices::run_list_devices(
+            cli.run.json,
+            cli.run.disable_gpu_amd,
+            cli.run.disable_gpu_nvidia,
+        );
+    }
+
+    let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    let (resolved, daemon_opts) = match cli.run.resolve_all(&cwd) {
+        Ok(pair) => pair,
+        Err(err) => {
+            eprintln!("error: {err}");
+            return err.exit_code();
+        }
+    };
+
+    if std::env::var(ENV_INTERNAL_WORKER).as_deref() == Ok("1") {
+        return worker::run_worker(&cli.run, resolved, daemon_opts, &cwd);
+    }
+
+    if resolved.isolate_gpus {
+        broker::run_isolated_broker(&cli.run, resolved, daemon_opts, &cwd)
+    } else {
+        supervisor::run_shared_supervisor(&cli.run, resolved, daemon_opts, &cwd)
+    }
+}

@@ -1,0 +1,38 @@
+# 本机运行数据与构建产物
+/output/
+/dist/
+*.exe
+*.dll
+*.pdb
+*.prlkb
+*.cubin
+*.ptx
+*.zip
+/src/pearl.ico
+**/target/
+/.playwright-cli/
+/.vs/
+.DS_Store
+Thumbs.db
+
+# 工具源码可以提交，开发工具链和依赖缓存不提交
+/tooling/*
+!/tooling/Assembler.cs
+!/tooling/CudaCompiler.cs
+
+# 本机测试脚本依赖历史恢复文件，不作为公共验证入口
+/tests/compare-kernels.ps1
+/tests/compare-kernels-isolated.ps1
+
+# 真实配置、凭证和日志
+config.json
+fleet.json
+statistics.json
+endpoint.json
+trusted-manager.txt
+*.log
+.env
+.env.*
+*.pem
+*.pfx
+*.key
