@@ -138,3 +138,17 @@ src 为中文管理程序，engine-source 为固定提交的 tominer 1.1.3 源�
 ## 许可证
 
 本项目的管理程序与自有构建脚本采用 [MIT 许可证](LICENSE)。tominer 及依赖保留原始版权与许可证，详见 [第三方来源与许可证](THIRD_PARTY_NOTICES.md)。
+
+## 社区与构建致谢
+
+感谢 [Linux.do 社区](https://linux.do/) 的交流氛围与开源分享，欢迎一起交流使用体验与改进想法。
+
+本项目在 [OpenAI Codex](https://openai.com/codex/) 辅助下完成界面开发、功能实现、调试和文档整理。感谢开源社区与开发工具，让想法逐步成为可以运行的软件。
+
+## 支持我，请我喝可乐 🥤
+
+如果 CyberPearl 对你有帮助，欢迎自愿请我喝一瓶可乐，支持后续维护与改进。赞助不影响使用，项目继续保持 **0% 开发者抽成**。
+
+| 支付宝 | 微信支付 | USDT（TRC20） |
+| :---: | :---: | :---: |
+| <img src="docs/support/alipay.png" alt="支付宝收款二维码" width="180"> | <img src="docs/support/wechat.png" alt="微信支付收款二维码" width="180"> | <img src="docs/support/usdt-trc20.png" alt="USDT TRC20 收款二维码" width="180"> |
